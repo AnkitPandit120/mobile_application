@@ -21,10 +21,13 @@ export default function IndividualChat({ route }) {
   const [text, setText] = useState("");
   const [historyState, setHistoryState] = useState(chatServerUrl ? "loading" : "ready");
 
+  const [historyRevision, setHistoryRevision] = useState(0);
+
   useEffect(() => {
     if (!chatServerUrl) return;
 
     const controller = new AbortController();
+    setHistoryState("loading");
     fetch(`${chatServerUrl}/chats/${chat.id}`, { signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error("Unable to load messages");
@@ -43,7 +46,7 @@ export default function IndividualChat({ route }) {
         if (!controller.signal.aborted) setHistoryState("failed");
       });
     return () => controller.abort();
-  }, [chat.id]);
+  }, [chat.id, historyRevision]);
 
   const socketRef = useRef(null);
   const typingTimer = useRef(null);
@@ -73,6 +76,7 @@ export default function IndividualChat({ route }) {
       socket.onopen = () => {
         retryDelay = 1000;
         setConnection("connected");
+        setHistoryRevision((revision) => revision + 1);
       };
       const retry = () => {
         releaseSocket();

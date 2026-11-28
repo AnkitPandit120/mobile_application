@@ -1,33 +1,49 @@
-import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import ChatItem from "../components/ChatItem";
 import initialChats from "../data/chats.json";
 import { chatServerUrl } from "../chatServer";
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { useFocusEffect } from "@react-navigation/native";
 
 const ChatList = ({ navigation }) => {
   const [chats, setChats] = useState(initialChats);
   const [loadState, setLoadState] = useState(chatServerUrl ? "loading" : "ready");
 
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     if (!chatServerUrl) return;
 
-    const controller = new AbortController();
-    fetch(`${chatServerUrl}/chats`, { signal: controller.signal })
-      .then((response) => {
-        if (!response.ok) throw new Error("Unable to load chats");
-        return response.json();
-      })
-      .then((result) => {
-        if (!controller.signal.aborted) {
-          setChats(result.map((chat) => ({ ...chat, messages: chat.messages ?? [] })));
-          setLoadState("ready");
-        }
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) setLoadState("offline");
-      });
-    return () => controller.abort();
-  }, []);
+    let controller;
+    function refresh() {
+      controller?.abort();
+      const request = new AbortController();
+      controller = request;
+      setLoadState("loading");
+      fetch(`${chatServerUrl}/chats`, { signal: request.signal })
+        .then((response) => {
+          if (!response.ok) throw new Error("Unable to load chats");
+          return response.json();
+        })
+        .then((result) => {
+          if (!request.signal.aborted) {
+            setChats(result.map((chat) => ({ ...chat, messages: chat.messages ?? [] })));
+            setLoadState("ready");
+          }
+        })
+        .catch(() => {
+          if (!request.signal.aborted) setLoadState("offline");
+        });
+    }
+
+    refresh();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") refresh();
+    });
+
+    return () => {
+      subscription.remove();
+      controller?.abort();
+    };
+  }, []));
 
   const openChat = (chat) => {
     setChats((current) =>
@@ -42,6 +58,7 @@ const ChatList = ({ navigation }) => {
   return (
     <View style={styles.container}>
       <Text style={styles.heading}>Chats</Text>
+      {loadState === "loading" && <ActivityIndicator accessibilityLabel="Loading conversations" />}
       {loadState !== "ready" && (
         <Text accessibilityLiveRegion="polite" style={styles.status}>
           {loadState === "loading" ? "Loading conversations…" : "Server unavailable. Showing sample chats."}
