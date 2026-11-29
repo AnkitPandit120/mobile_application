@@ -1,3 +1,4 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useRef, useState } from "react";
 import {
   AppState,
@@ -20,6 +21,31 @@ export default function IndividualChat({ route }) {
   const [messages, setMessages] = useState(chat.messages ?? []);
   const [text, setText] = useState("");
   const [historyState, setHistoryState] = useState(chatServerUrl ? "loading" : "ready");
+
+  const storageKey = `offline-chat-v1:${chat.id}`;
+  const [offlineState, setOfflineState] = useState("loading");
+  const [storageError, setStorageError] = useState("");
+  const savingOffline = useRef(false);
+
+  useEffect(() => {
+    if (chatServerUrl) return;
+
+    let active = true;
+    AsyncStorage.getItem(storageKey)
+      .then((value) => {
+        if (!active || value === null) return;
+        const saved = JSON.parse(value);
+        if (!Array.isArray(saved)) throw new Error("Invalid saved conversation");
+        setMessages(saved);
+      })
+      .catch(() => {
+        if (active) setStorageError("Could not restore saved messages.");
+      })
+      .finally(() => {
+        if (active) setOfflineState("ready");
+      });
+    return () => { active = false; };
+  }, [storageKey]);
 
   const [historyRevision, setHistoryRevision] = useState(0);
 
@@ -143,7 +169,7 @@ export default function IndividualChat({ route }) {
     socket.send(JSON.stringify({ type: "typing", chatId: chat.id }));
   };
 
-  const sendMessage = () => {
+  const sendMessage = async () => {
     const trimmed = text.trim();
     if (!trimmed) return;
 
@@ -155,6 +181,11 @@ export default function IndividualChat({ route }) {
       return;
     }
 
+    if (offlineState !== "ready" || savingOffline.current) return;
+    savingOffline.current = true;
+    setOfflineState("saving");
+    setStorageError("");
+
     const newMessage = {
       id: Date.now(),
       sender: "me",
@@ -165,8 +196,17 @@ export default function IndividualChat({ route }) {
       }),
     };
 
-    setMessages((prev) => [...prev, newMessage]);
-    setText("");
+    const nextMessages = [...messages, newMessage];
+    try {
+      await AsyncStorage.setItem(storageKey, JSON.stringify(nextMessages));
+      setMessages(nextMessages);
+      setText((current) => (current.trim() === trimmed ? "" : current));
+    } catch {
+      setStorageError("Could not save the message. Tap Send to retry.");
+    } finally {
+      savingOffline.current = false;
+      setOfflineState("ready");
+    }
   };
 
   return (
@@ -211,6 +251,7 @@ export default function IndividualChat({ route }) {
         }}
       />
 
+      {storageError ? <Text accessibilityLiveRegion="polite" style={styles.status}>{storageError}</Text> : null}
       {typing && <Text style={styles.list}>{chat.name} is typing…</Text>}
       <View style={styles.inputContainer}>
         <TextInput
@@ -221,7 +262,9 @@ export default function IndividualChat({ route }) {
           onSubmitEditing={sendMessage}
           returnKeyType="send"
         />
-        <Button title="Send" onPress={sendMessage} disabled={!text.trim() || Boolean(chatServerUrl && connection !== "connected")} />
+        <Button title={!chatServerUrl && offlineState === "saving" ? "Saving…" : "Send"}
+          onPress={sendMessage}
+          disabled={!text.trim() || (chatServerUrl ? connection !== "connected" : offlineState !== "ready")} />
       </View>
     </KeyboardAvoidingView>
   );
