@@ -21,3 +21,11 @@ EXPO_PUBLIC_CHAT_SERVER_URL=http://192.168.1.7:3001
 ```
 
 Restart Expo after changing the URL. From the phone's browser, open the server URL with `/chats` appended to check that the phone can reach it. The app uses HTTP for history and WebSockets for live messages and typing indicators. Try sending a message in a chat to see the demo server's automatic reply.
+
+## Install the Android APK
+
+Open the supplied APK on your Android phone and follow Android's installation prompt. With USB debugging enabled, you can also run `adb install -r mobile_application.apk`. The standalone APK opens without Expo Go.
+
+Check the chat flow by opening a sample conversation, sending a message, and reopening that conversation after restarting the app. Use **Camera** or **Gallery** to preview and save a photo to the sample chat. Photo attachments stay on that device. To try a notification, tap **Remind me**, leave the chat, and tap the reminder when it arrives. The app should reopen that conversation.
+
+For live chat, build the app with the server URL configured and keep the phone and server on the same network. Use a demo server you control. This local setup uses cleartext HTTP and WebSockets.
